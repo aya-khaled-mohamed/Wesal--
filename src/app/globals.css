@@ -1,0 +1,83 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    background-color: #F8F5ED;
+    color: #253638;
+  }
+
+  body {
+    background-color: #F8F5ED;
+    color: #253638;
+    font-feature-settings: "kern" 1, "liga" 1;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-alexandria), var(--font-ibm-arabic), sans-serif;
+  }
+}
+
+@layer components {
+  .wesal-container {
+    @apply mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8;
+  }
+
+  .wesal-card {
+    @apply rounded-2xl border border-wesal-border/90 bg-wesal-ivory-card shadow-card transition-all duration-200;
+  }
+
+  .wesal-card-hover {
+    @apply wesal-card hover:-translate-y-0.5 hover:border-wesal-gold/80 hover:shadow-editorial;
+  }
+
+  .wesal-btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-wesal-petrol px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-all duration-200 hover:bg-wesal-petrol-dark focus:outline-none focus:ring-2 focus:ring-wesal-petrol/40 disabled:cursor-not-allowed disabled:opacity-60;
+  }
+
+  .wesal-btn-accent {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-wesal-orange px-5 py-2.5 text-sm font-semibold text-wesal-charcoal shadow-sm transition-all duration-200 hover:bg-wesal-orange-dark hover:text-white focus:outline-none focus:ring-2 focus:ring-wesal-orange/40 disabled:cursor-not-allowed disabled:opacity-60;
+  }
+
+  .wesal-btn-outline {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-wesal-petrol/30 bg-white px-5 py-2.5 text-sm font-semibold text-wesal-petrol transition-all duration-200 hover:border-wesal-petrol hover:bg-wesal-petrol/5 focus:outline-none focus:ring-2 focus:ring-wesal-petrol/30 disabled:cursor-not-allowed disabled:opacity-60;
+  }
+
+  .wesal-input {
+    @apply w-full rounded-xl border border-wesal-border bg-white px-4 py-2.5 text-sm text-wesal-charcoal placeholder:text-wesal-charcoal-muted/60 transition-colors focus:border-wesal-petrol focus:outline-none focus:ring-2 focus:ring-wesal-petrol/20;
+  }
+
+  .wesal-label {
+    @apply mb-1.5 block text-sm font-semibold text-wesal-charcoal;
+  }
+
+  /* Subtle ancient Qena geometric border accent */
+  .qena-pattern-strip {
+    background-image: repeating-linear-gradient(
+      135deg,
+      rgba(201, 166, 107, 0.22) 0px,
+      rgba(201, 166, 107, 0.22) 6px,
+      transparent 6px,
+      transparent 14px
+    );
+  }
+}
+
+/* Custom sleek scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #F1EBE0;
+}
+::-webkit-scrollbar-thumb {
+  background: #C9A66B;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #087681;
+}

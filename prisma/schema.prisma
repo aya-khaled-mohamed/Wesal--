@@ -1,0 +1,618 @@
+// ============================================================================
+// WESAL | وِصال — Complete Relational Database Schema
+// Compatible with both SQLite (local zero-config) and PostgreSQL (production).
+// Switch provider cleanly via: npm run db:use:postgres / npm run db:use:sqlite
+// ============================================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ----------------------------------------------------------------------------
+// 1. USERS, AUTHENTICATION & SESSIONS
+// ----------------------------------------------------------------------------
+
+model User {
+  id                   String    @id @default(cuid())
+  email                String    @unique
+  phone                String?   @unique
+  passwordHash         String
+  fullName             String
+  avatarUrl            String?
+  role                 String    @default("CITIZEN") // CITIZEN | JOURNALIST | MODERATOR | ADMIN
+  status               String    @default("ACTIVE")  // ACTIVE | SUSPENDED | DELETED
+  preferredLocale      String    @default("ar")      // ar | en
+  emailVerifiedAt      DateTime?
+  emailVerifyToken     String?   @unique
+  passwordResetToken   String?   @unique
+  passwordResetExpires DateTime?
+  lastLoginAt          DateTime?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  // Profiles
+  citizenProfile    CitizenProfile?
+  journalistProfile JournalistProfile?
+
+  // Auth & Audit
+  sessions          Session[]
+  auditLogs         AuditLog[]
+  moderationActions ModerationAction[] @relation("ModeratorActions")
+  verifiedProfiles  JournalistProfile[] @relation("VerifiedByAdmin")
+
+  // Stories & Publishing
+  citizenStories          StorySubmission[]  @relation("CitizenStories")
+  assignedStories         StorySubmission[]  @relation("AssignedJournalist")
+  publishedArticles       PublishedArticle[] @relation("JournalistArticles")
+  articleUpdates          ArticleUpdate[]
+  savedStories            SavedStory[]
+
+  // Communications
+  sentContactRequests     ContactRequest[]   @relation("JournalistContactRequests")
+  receivedContactRequests ContactRequest[]   @relation("CitizenContactRequests")
+  citizenConversations    Conversation[]     @relation("CitizenConversations")
+  journalistConversations Conversation[]     @relation("JournalistConversations")
+  sentMessages            Message[]          @relation("SentMessages")
+
+  // Files, Notifications, Billing & Reports
+  attachments       Attachment[]
+  notifications     Notification[]
+  subscriptions     UserSubscription[]
+  payments          Payment[]
+  submittedReports  Report[]           @relation("SubmittedReports")
+  resolvedReports   Report[]           @relation("ResolvedReports")
+
+  @@index([role, status])
+  @@index([createdAt])
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  userId    String
+  tokenHash String   @unique
+  ipAddress String?
+  userAgent String?
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+// ----------------------------------------------------------------------------
+// 2. CITIZEN & JOURNALIST PROFILES + VERIFICATION
+// ----------------------------------------------------------------------------
+
+model CitizenProfile {
+  id                            String   @id @default(cuid())
+  userId                        String   @unique
+  areaId                        String?
+  village                       String?
+  bio                           String?
+  allowJournalistContactDefault Boolean  @default(true)
+  confidentialityDefault        Boolean  @default(false)
+  createdAt                     DateTime @default(now())
+  updatedAt                     DateTime @updatedAt
+
+  user User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  area GeographicArea? @relation(fields: [areaId], references: [id], onDelete: SetNull)
+
+  @@index([areaId])
+}
+
+model JournalistProfile {
+  id                      String    @id @default(cuid())
+  userId                  String    @unique
+  mediaOrganization       String
+  professionalTitle       String
+  syndicateNumber         String?
+  credentialsSummary      String?
+  portfolioLinksJson      String    @default("[]") // JSON array of { title, url }
+  bio                     String?
+  yearsOfExperience       Int       @default(0)
+  verificationStatus      String    @default("PENDING") // PENDING | UNDER_REVIEW | VERIFIED | REJECTED | SUSPENDED
+  verificationNotes       String?
+  verifiedById            String?
+  verifiedAt              DateTime?
+  isAvailable             Boolean   @default(true)
+  maxActiveInvestigations Int       @default(5)
+  showPublicContact       Boolean   @default(false)
+  publicEmail             String?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+
+  user                  User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  verifiedBy            User?                  @relation("VerifiedByAdmin", fields: [verifiedById], references: [id], onDelete: SetNull)
+  verificationDocuments VerificationDocument[]
+  interests             JournalistInterest[]
+  storyMatches          StoryMatch[]
+
+  @@index([verificationStatus])
+  @@index([isAvailable, verificationStatus])
+}
+
+model VerificationDocument {
+  id                  String   @id @default(cuid())
+  journalistProfileId String
+  documentType        String   // SYNDICATE_CARD | PRESS_ID | INSTITUTION_LETTER | GOVERNORATE_CERT
+  fileName            String
+  originalName        String
+  mimeType            String
+  fileSize            Int
+  storagePath         String   // Stored strictly outside public/
+  status              String   @default("PENDING") // PENDING | APPROVED | REJECTED
+  reviewerNotes       String?
+  uploadedAt          DateTime @default(now())
+
+  journalistProfile JournalistProfile @relation(fields: [journalistProfileId], references: [id], onDelete: Cascade)
+
+  @@index([journalistProfileId])
+  @@index([status])
+}
+
+// ----------------------------------------------------------------------------
+// 3. STORY CATEGORIES & QENA GEOGRAPHICAL SYSTEM
+// ----------------------------------------------------------------------------
+
+model StoryCategory {
+  id            String   @id @default(cuid())
+  slug          String   @unique
+  nameAr        String
+  nameEn        String
+  descriptionAr String?
+  descriptionEn String?
+  iconName      String   @default("FileText")
+  colorHex      String   @default("#087681")
+  sortOrder     Int      @default(0)
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+
+  stories            StorySubmission[]
+  publishedArticles  PublishedArticle[]
+  journalistInterests JournalistInterest[]
+
+  @@index([isActive, sortOrder])
+}
+
+model GeographicArea {
+  id        String   @id @default(cuid())
+  slug      String   @unique
+  nameAr    String
+  nameEn    String
+  type      String   @default("CENTER") // CENTER | CITY | VILLAGE
+  parentId  String?
+  lat       Float?   // General district center coordinate only (never private addresses)
+  lng       Float?
+  mapX      Float?   // SVG Qena map coordinate X (0-100)
+  mapY      Float?   // SVG Qena map coordinate Y (0-100)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  parent              GeographicArea?      @relation("AreaHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
+  children            GeographicArea[]     @relation("AreaHierarchy")
+  citizenProfiles     CitizenProfile[]
+  stories             StorySubmission[]
+  publishedArticles   PublishedArticle[]
+  journalistInterests JournalistInterest[]
+
+  @@index([type, isActive])
+  @@index([parentId])
+}
+
+model JournalistInterest {
+  id                  String   @id @default(cuid())
+  journalistProfileId String
+  categoryId          String?
+  areaId              String?
+  keywords            String?  // Comma-separated Arabic/English interest keywords
+  createdAt           DateTime @default(now())
+
+  journalistProfile JournalistProfile @relation(fields: [journalistProfileId], references: [id], onDelete: Cascade)
+  category          StoryCategory?    @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  area              GeographicArea?   @relation(fields: [areaId], references: [id], onDelete: Cascade)
+
+  @@index([journalistProfileId])
+  @@index([categoryId])
+  @@index([areaId])
+}
+
+// ----------------------------------------------------------------------------
+// 4. STORY SUBMISSIONS, INTELLIGENT MATCHING & SAVED STORIES
+// ----------------------------------------------------------------------------
+
+model StorySubmission {
+  id                     String    @id @default(cuid())
+  trackingCode           String    @unique
+  citizenId              String
+  categoryId             String
+  areaId                 String
+  village                String?
+  relatedLocation        String?   // Kept private from public APIs
+  title                  String
+  publicSummary          String?   // Sanitized anonymized summary approved for discovery
+  detailedDescription    String
+  status                 String    @default("SUBMITTED")
+  // DRAFT | SUBMITTED | UNDER_REVIEW | NEEDS_INFO | APPROVED_FOR_DISCOVERY | ASSIGNED | IN_INVESTIGATION | PUBLISHED | REJECTED | WITHDRAWN
+  priority               String    @default("NORMAL") // LOW | NORMAL | HIGH | URGENT
+  allowJournalistContact Boolean   @default(true)
+  requestConfidentiality Boolean   @default(false)
+  agreedPrivacy          Boolean   @default(true)
+  confirmedAccuracy      Boolean   @default(true)
+  assignedJournalistId   String?
+  moderatorNotes         String?
+  infoRequestMessage     String?
+  submittedAt            DateTime?
+  approvedAt             DateTime?
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+
+  citizen            User               @relation("CitizenStories", fields: [citizenId], references: [id], onDelete: Cascade)
+  assignedJournalist User?              @relation("AssignedJournalist", fields: [assignedJournalistId], references: [id], onDelete: SetNull)
+  category           StoryCategory      @relation(fields: [categoryId], references: [id])
+  area               GeographicArea     @relation(fields: [areaId], references: [id])
+  attachments        Attachment[]
+  matches            StoryMatch[]
+  savedBy            SavedStory[]
+  contactRequests    ContactRequest[]
+  conversations      Conversation[]
+  publishedArticle   PublishedArticle?
+
+  @@index([status, createdAt])
+  @@index([citizenId, status])
+  @@index([assignedJournalistId, status])
+  @@index([categoryId, areaId])
+}
+
+model StoryMatch {
+  id                  String   @id @default(cuid())
+  storyId             String
+  journalistProfileId String
+  score               Int      // 0 - 100
+  reasonsJson         String   @default("[]") // JSON array of structured match reasons (ar & en)
+  status              String   @default("RECOMMENDED") // RECOMMENDED | VIEWED | SAVED | DISMISSED | ASSIGNED
+  isOverriddenByAdmin Boolean  @default(false)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  story             StorySubmission   @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  journalistProfile JournalistProfile @relation(fields: [journalistProfileId], references: [id], onDelete: Cascade)
+
+  @@unique([storyId, journalistProfileId])
+  @@index([journalistProfileId, score])
+  @@index([storyId, score])
+}
+
+model SavedStory {
+  id           String   @id @default(cuid())
+  journalistId String
+  storyId      String
+  notes        String?
+  createdAt    DateTime @default(now())
+
+  journalist User            @relation(fields: [journalistId], references: [id], onDelete: Cascade)
+  story      StorySubmission @relation(fields: [storyId], references: [id], onDelete: Cascade)
+
+  @@unique([journalistId, storyId])
+  @@index([journalistId])
+}
+
+// ----------------------------------------------------------------------------
+// 5. CONTACT REQUESTS, CONVERSATIONS & MESSAGING
+// ----------------------------------------------------------------------------
+
+model ContactRequest {
+  id                  String    @id @default(cuid())
+  storyId             String
+  journalistId        String
+  citizenId           String
+  message             String
+  proposedMeetingTime DateTime?
+  status              String    @default("PENDING") // PENDING | ACCEPTED | DECLINED | CANCELLED
+  responseNote        String?
+  respondedAt         DateTime?
+  createdAt           DateTime  @default(now())
+
+  story      StorySubmission @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  journalist User            @relation("JournalistContactRequests", fields: [journalistId], references: [id], onDelete: Cascade)
+  citizen    User            @relation("CitizenContactRequests", fields: [citizenId], references: [id], onDelete: Cascade)
+
+  @@index([citizenId, status])
+  @@index([journalistId, status])
+  @@index([storyId])
+}
+
+model Conversation {
+  id           String   @id @default(cuid())
+  storyId      String
+  citizenId    String
+  journalistId String
+  status       String   @default("ACTIVE") // ACTIVE | BLOCKED | ARCHIVED
+  blockedById  String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  story      StorySubmission @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  citizen    User            @relation("CitizenConversations", fields: [citizenId], references: [id], onDelete: Cascade)
+  journalist User            @relation("JournalistConversations", fields: [journalistId], references: [id], onDelete: Cascade)
+  messages   Message[]
+
+  @@unique([storyId, citizenId, journalistId])
+  @@index([citizenId, updatedAt])
+  @@index([journalistId, updatedAt])
+}
+
+model Message {
+  id                  String    @id @default(cuid())
+  conversationId      String
+  senderId            String
+  content             String
+  messageType         String    @default("TEXT") // TEXT | APPOINTMENT | FILE | SYSTEM
+  appointmentAt       DateTime?
+  appointmentLocation String?
+  attachmentId        String?
+  readAt              DateTime?
+  createdAt           DateTime  @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender       User         @relation("SentMessages", fields: [senderId], references: [id], onDelete: Cascade)
+  attachment   Attachment?  @relation(fields: [attachmentId], references: [id], onDelete: SetNull)
+
+  @@index([conversationId, createdAt])
+  @@index([senderId])
+}
+
+// ----------------------------------------------------------------------------
+// 6. PUBLISHED ARTICLES (STRICTLY WESAL WORKFLOW ONLY) & UPDATES
+// ----------------------------------------------------------------------------
+
+model PublishedArticle {
+  id               String    @id @default(cuid())
+  slug             String    @unique
+  storyId          String    @unique // Enforces 1-to-1 link with a real WESAL StorySubmission!
+  journalistId     String
+  categoryId       String
+  areaId           String
+  title            String
+  subtitle         String?
+  summary          String
+  content          String
+  featuredImageUrl String?
+  galleryJson      String    @default("[]") // JSON array of { url, caption }
+  status           String    @default("PUBLISHED") // DRAFT | UNDER_REVIEW | PUBLISHED | ARCHIVED
+  isFeatured       Boolean   @default(false)
+  viewsCount       Int       @default(0)
+  publishedAt      DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  story       StorySubmission @relation(fields: [storyId], references: [id])
+  journalist  User            @relation("JournalistArticles", fields: [journalistId], references: [id])
+  category    StoryCategory   @relation(fields: [categoryId], references: [id])
+  area        GeographicArea  @relation(fields: [areaId], references: [id])
+  updates     ArticleUpdate[]
+  attachments Attachment[]
+
+  @@index([status, publishedAt])
+  @@index([categoryId, status])
+  @@index([areaId, status])
+  @@index([journalistId, status])
+}
+
+model ArticleUpdate {
+  id               String   @id @default(cuid())
+  articleId        String
+  authorId         String
+  title            String
+  content          String
+  isVerifiedUpdate Boolean  @default(true)
+  createdAt        DateTime @default(now())
+
+  article PublishedArticle @relation(fields: [articleId], references: [id], onDelete: Cascade)
+  author  User             @relation(fields: [authorId], references: [id])
+
+  @@index([articleId, createdAt])
+}
+
+// ----------------------------------------------------------------------------
+// 7. ATTACHMENTS & NOTIFICATIONS
+// ----------------------------------------------------------------------------
+
+model Attachment {
+  id           String   @id @default(cuid())
+  uploaderId   String
+  storyId      String?
+  articleId    String?
+  fileName     String
+  originalName String
+  mimeType     String
+  fileSize     Int
+  storagePath  String
+  isPrivate    Boolean  @default(true)
+  caption      String?
+  createdAt    DateTime @default(now())
+
+  uploader User              @relation(fields: [uploaderId], references: [id], onDelete: Cascade)
+  story    StorySubmission?  @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  article  PublishedArticle? @relation(fields: [articleId], references: [id], onDelete: SetNull)
+  messages Message[]
+
+  @@index([storyId])
+  @@index([articleId])
+  @@index([uploaderId])
+}
+
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String
+  type      String    // STORY_STATUS | NEW_MATCH | CONTACT_REQUEST | NEW_MESSAGE | VERIFICATION | PUBLICATION | SYSTEM
+  titleAr   String
+  titleEn   String
+  bodyAr    String
+  bodyEn    String
+  linkUrl   String?
+  isRead    Boolean   @default(false)
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead, createdAt])
+}
+
+// ----------------------------------------------------------------------------
+// 8. SUBSCRIPTIONS & MODULAR EGYPTIAN PAYMENTS
+// ----------------------------------------------------------------------------
+
+model SubscriptionPlan {
+  id             String   @id @default(cuid())
+  code           String   @unique // CITIZEN_FREE | CITIZEN_ADVANCED | JOURNALIST_FREE | JOURNALIST_ADVANCED
+  audience       String   // CITIZEN | JOURNALIST
+  tier           String   // FREE | ADVANCED
+  nameAr         String
+  nameEn         String
+  descriptionAr  String
+  descriptionEn  String
+  priceEgp       Float    @default(0)
+  billingCycle   String   @default("MONTHLY") // MONTHLY | YEARLY
+  featuresArJson String   @default("[]")
+  featuresEnJson String   @default("[]")
+  limitsJson     String   @default("{}") // { maxStoriesPerMonth, maxUploadMb, maxSavedStories, maxLeadAlerts, customAlerts, advancedAnalytics }
+  isActive       Boolean  @default(true)
+  sortOrder      Int      @default(0)
+  updatedAt      DateTime @updatedAt
+  createdAt      DateTime @default(now())
+
+  subscriptions UserSubscription[]
+
+  @@index([audience, isActive])
+}
+
+model UserSubscription {
+  id                 String    @id @default(cuid())
+  userId             String
+  planId             String
+  status             String    @default("ACTIVE") // ACTIVE | PENDING_PAYMENT | CANCELLED | EXPIRED
+  currentPeriodStart DateTime  @default(now())
+  currentPeriodEnd   DateTime?
+  cancelAtPeriodEnd  Boolean   @default(false)
+  providerRef        String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  user     User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan     SubscriptionPlan @relation(fields: [planId], references: [id])
+  payments Payment[]
+
+  @@index([userId, status])
+}
+
+model Payment {
+  id                    String    @id @default(cuid())
+  userId                String
+  subscriptionId        String?
+  provider              String    @default("PAYMOB") // PAYMOB | FAWRY | BANK_TRANSFER
+  providerOrderId       String?   @unique
+  providerTransactionId String?   @unique
+  amountEgp             Float
+  currency              String    @default("EGP")
+  status                String    @default("PENDING") // PENDING | PENDING_CONFIGURATION | REQUIRES_ACTION | PAID | FAILED | REFUNDED
+  checkoutUrl           String?
+  invoiceNumber         String    @unique
+  metadataJson          String    @default("{}")
+  paidAt                DateTime?
+  createdAt             DateTime  @default(now())
+
+  user         User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subscription UserSubscription? @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([status])
+}
+
+// ----------------------------------------------------------------------------
+// 9. MODERATION, REPORTS, INQUIRIES, SETTINGS & AUDIT LOGS
+// ----------------------------------------------------------------------------
+
+model Report {
+  id              String   @id @default(cuid())
+  reporterId      String?
+  reporterEmail   String?
+  targetType      String   // STORY | ARTICLE | USER | MESSAGE | TECHNICAL
+  targetId        String?
+  category        String   // MISINFORMATION | HARASSMENT | PRIVACY_VIOLATION | TECHNICAL_BUG | OTHER
+  subject         String
+  description     String
+  status          String   @default("OPEN") // OPEN | UNDER_REVIEW | RESOLVED | DISMISSED
+  resolutionNotes String?
+  resolvedById    String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  reporter   User? @relation("SubmittedReports", fields: [reporterId], references: [id], onDelete: SetNull)
+  resolvedBy User? @relation("ResolvedReports", fields: [resolvedById], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([targetType, targetId])
+}
+
+model ContactInquiry {
+  id        String   @id @default(cuid())
+  fullName  String
+  email     String
+  phone     String?
+  category  String   // GENERAL | JOURNALIST_SUPPORT | CITIZEN_SUPPORT | MEDIA_PARTNERSHIP | TECHNICAL
+  subject   String
+  message   String
+  status    String   @default("NEW") // NEW | REPLIED | ARCHIVED
+  createdAt DateTime @default(now())
+
+  @@index([status, createdAt])
+}
+
+model ModerationAction {
+  id           String   @id @default(cuid())
+  moderatorId  String
+  targetType   String   // STORY | JOURNALIST | ARTICLE | USER | REPORT
+  targetId     String
+  action       String
+  reason       String?
+  metadataJson String   @default("{}")
+  createdAt    DateTime @default(now())
+
+  moderator User @relation("ModeratorActions", fields: [moderatorId], references: [id])
+
+  @@index([targetType, targetId])
+  @@index([moderatorId, createdAt])
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  actorId     String?
+  action      String
+  entityType  String
+  entityId    String?
+  ipAddress   String?
+  userAgent   String?
+  detailsJson String   @default("{}")
+  createdAt   DateTime @default(now())
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([entityType, entityId])
+  @@index([actorId, createdAt])
+  @@index([createdAt])
+}
+
+model PlatformSetting {
+  key         String   @id
+  value       String
+  description String?
+  updatedAt   DateTime @updatedAt
+}

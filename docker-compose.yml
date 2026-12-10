@@ -1,0 +1,23 @@
+version: "3.9"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: wesal_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: wesal
+      POSTGRES_PASSWORD: wesal_change_me_in_prod
+      POSTGRES_DB: wesal_prod
+    ports:
+      - "5432:5432"
+    volumes:
+      - wesal_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U wesal -d wesal_prod"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  wesal_pgdata:
