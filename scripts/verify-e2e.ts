@@ -320,6 +320,60 @@ async function run() {
   const exportRes = await citizen.req("/api/account/export");
   assert(exportRes.status === 200 && exportRes.body.account.email === citizenEmail, "Account JSON data export works");
 
+  // 11. Neon Object Storage Private Uploads & RBAC Access Verification
+  console.log("\n11. Testing Object Storage uploads, private streaming & RBAC...");
+  const evidenceText = `WESAL E2E Evidence Payload (${ts})`;
+  const storyUploadForm = new FormData();
+  storyUploadForm.append("file", new Blob([evidenceText], { type: "text/plain" }), `evidence-${ts}.txt`);
+  storyUploadForm.append("purpose", "story");
+  storyUploadForm.append("storyId", storyId);
+  storyUploadForm.append("caption", "مرفق اختبار التحقق");
+
+  const storyUploadRes = await citizen.req("/api/uploads", {
+    method: "POST",
+    body: storyUploadForm,
+  });
+  assert(
+    storyUploadRes.status === 201 && storyUploadRes.body.attachment?.id,
+    "Citizen uploaded private story attachment (201)"
+  );
+  const attachmentId = storyUploadRes.body.attachment.id;
+
+  const anonFileAttempt = await anon.req(`/api/files/${attachmentId}`);
+  assert(anonFileAttempt.status === 401, "Anonymous download of private attachment blocked (401)");
+
+  const ownerFileRes = await citizen.req(`/api/files/${attachmentId}`);
+  assert(
+    ownerFileRes.status === 200 && ownerFileRes.body === evidenceText,
+    "Authorized story owner downloaded exact uploaded bytes from Object Storage (200)"
+  );
+
+  // Journalist verification document upload -> blocked for citizen, allowed for Admin
+  const credText = `WESAL Journalist Syndicate Proof (${ts})`;
+  const verifForm = new FormData();
+  verifForm.append("file", new Blob([credText], { type: "text/plain" }), `syndicate-${ts}.txt`);
+  verifForm.append("purpose", "verification");
+  verifForm.append("documentType", "SYNDICATE_CARD");
+
+  const verifUploadRes = await journalist.req("/api/uploads", {
+    method: "POST",
+    body: verifForm,
+  });
+  assert(
+    verifUploadRes.status === 201 && verifUploadRes.body.document?.id,
+    "Journalist uploaded private verification document (201)"
+  );
+  const docId = verifUploadRes.body.document.id;
+
+  const citizenDocAttempt = await citizen.req(`/api/files/${docId}?type=verification`);
+  assert(citizenDocAttempt.status === 403, "Citizen blocked from journalist verification document (403)");
+
+  const adminDocRes = await admin.req(`/api/files/${docId}?type=verification`);
+  assert(
+    adminDocRes.status === 200 && adminDocRes.body === credText,
+    "Admin downloaded journalist verification document from Object Storage (200)"
+  );
+
   console.log("\n========================================================");
   console.log("ALL WESAL | وِصال END-TO-END VERIFICATION CHECKS PASSED!");
   console.log("========================================================\n");

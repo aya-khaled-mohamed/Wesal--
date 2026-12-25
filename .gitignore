@@ -19,8 +19,11 @@ storage/uploads/*
 # Environment
 .env
 .env*.local
+.neon
+.vercel
 
 # Debug
 npm-debug.log*
 *.tsbuildinfo
 next-env.d.ts
+.neon

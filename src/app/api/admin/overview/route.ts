@@ -7,22 +7,7 @@ export async function GET() {
   if (auth.error) return auth.error;
 
   try {
-    const [
-      users,
-      journalists,
-      stories,
-      categories,
-      matches,
-      contactRequests,
-      articles,
-      plans,
-      payments,
-      reports,
-      inquiries,
-      settings,
-      auditLogs,
-      areas,
-    ] = await Promise.all([
+    const [users, journalists, stories, categories, areas] = await Promise.all([
       prisma.user.findMany({
         orderBy: { createdAt: "desc" },
         select: {
@@ -72,6 +57,14 @@ export async function GET() {
         orderBy: { sortOrder: "asc" },
         include: { _count: { select: { stories: true, publishedArticles: true } } },
       }),
+      prisma.geographicArea.findMany({
+        where: { type: "CENTER" },
+        orderBy: { nameAr: "asc" },
+        include: { _count: { select: { stories: true, publishedArticles: true } } },
+      }),
+    ]);
+
+    const [matches, contactRequests, articles, plans, payments] = await Promise.all([
       prisma.storyMatch.findMany({
         orderBy: { score: "desc" },
         take: 80,
@@ -110,6 +103,9 @@ export async function GET() {
         include: { user: { select: { id: true, fullName: true, email: true } } },
         take: 100,
       }),
+    ]);
+
+    const [reports, inquiries, settings, auditLogs] = await Promise.all([
       prisma.report.findMany({
         orderBy: { createdAt: "desc" },
         include: {
@@ -127,11 +123,6 @@ export async function GET() {
         orderBy: { createdAt: "desc" },
         include: { actor: { select: { id: true, fullName: true, role: true } } },
         take: 120,
-      }),
-      prisma.geographicArea.findMany({
-        where: { type: "CENTER" },
-        orderBy: { nameAr: "asc" },
-        include: { _count: { select: { stories: true, publishedArticles: true } } },
       }),
     ]);
 

@@ -93,6 +93,16 @@ export async function GET(
     });
   } catch (err) {
     console.error("GET /api/files/[id] error:", err);
+    const code = (err as { code?: string; name?: string })?.code || (err as { name?: string })?.name || "";
+    const msg = err instanceof Error ? err.message : "";
+    if (
+      code === "ENOENT" ||
+      code === "NotFound" ||
+      code === "NoSuchKey" ||
+      /not found|no such key/i.test(msg)
+    ) {
+      return NextResponse.json({ error: "Stored file not found" }, { status: 404 });
+    }
     return NextResponse.json({ error: "Unable to serve file" }, { status: 500 });
   }
 }

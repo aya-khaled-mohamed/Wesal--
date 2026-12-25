@@ -1,7 +1,24 @@
+import dns from "dns";
+import net from "net";
 import { PrismaClient } from "@prisma/client";
+import { PrismaPg } from "@prisma/adapter-pg";
+import { Pool } from "pg";
 import bcrypt from "bcryptjs";
 
-const prisma = new PrismaClient();
+dns.setDefaultResultOrder("ipv4first");
+net.setDefaultAutoSelectFamilyAttemptTimeout?.(5000);
+
+try {
+  process.loadEnvFile?.(".env");
+} catch {
+  // .env may already be injected by environment (CI/Vercel)
+}
+
+const connectionString = process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL;
+const pool = connectionString ? new Pool({ connectionString }) : null;
+const prisma = pool
+  ? new PrismaClient({ adapter: new PrismaPg(pool) })
+  : new PrismaClient();
 
 async function main() {
   console.log("Seeding WESAL | وِصال database for Qena Governorate...");
@@ -1285,4 +1302,5 @@ main()
   })
   .finally(async () => {
     await prisma.$disconnect();
+    if (pool) await pool.end();
   });
